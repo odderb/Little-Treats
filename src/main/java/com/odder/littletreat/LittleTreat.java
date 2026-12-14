@@ -1,10 +1,12 @@
 package com.odder.littletreat;
 
 import com.odder.littletreat.command.ClientCommands;
+import com.odder.littletreat.compat.cookingforblockheads.BlockheadsCompat;
 import com.odder.littletreat.command.TreatCommands;
 import com.odder.littletreat.init.Attachments;
 import com.odder.littletreat.init.DataComponents;
 import com.odder.littletreat.init.Registries;
+import com.odder.littletreat.payload.Registrar;
 import com.odder.littletreat.payload.SyncModificationsPayload;
 import com.odder.littletreat.player.EatingTime;
 import com.odder.littletreat.player.HealthRegen;
@@ -44,21 +46,17 @@ public class LittleTreat {
         Registries.LOOT_MODIFIER_SERIALIZERS.register(modEventBus);
 
         modEventBus.addListener(Registries::registerDatapackRegistries);
-        modEventBus.addListener(LittleTreat::registerPayloads);
+        modEventBus.addListener(Registrar::registerPayloads);
 
         NeoForge.EVENT_BUS.register(ClientCommands.class);
         NeoForge.EVENT_BUS.register(recipeProcessor);
         NeoForge.EVENT_BUS.addListener(TreatCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.register(healthRegen);
         NeoForge.EVENT_BUS.register(EatingTime.class);
-    }
+        NeoForge.EVENT_BUS.register(Warnings.class);
 
-    private static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("1")
-                .playToClient(
-                        SyncModificationsPayload.TYPE,
-                        SyncModificationsPayload.STREAM_CODEC,
-                        SyncModificationsPayload::handle
-                );
+        if (ModList.get().isLoaded(BlockheadsCompat.MOD_ID)) {
+            BlockheadsCompat.init(modEventBus);
+        }
     }
 }

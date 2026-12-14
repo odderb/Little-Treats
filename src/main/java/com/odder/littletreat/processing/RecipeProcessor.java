@@ -2,91 +2,68 @@ package com.odder.littletreat.processing;
 
 import com.odder.littletreat.LittleTreat;
 import com.odder.littletreat.codec.AttributeModificationDefinition;
-import com.odder.littletreat.codec.FoodDefinition;
 import com.odder.littletreat.event.RecipeAssembledEvent;
 import com.odder.littletreat.init.DataComponents;
-import com.odder.littletreat.init.Registries;
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderSet;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.packs.resources.ResourceManager;
-import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
-import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.util.thread.EffectiveSide;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.AddReloadListenerEvent;
-import net.neoforged.neoforge.event.OnDatapackSyncEvent;
-import net.neoforged.neoforge.event.TagsUpdatedEvent;
-import net.neoforged.neoforge.event.server.ServerStartedEvent;
-import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 public class RecipeProcessor {
-    public RecipeMaster recipeMaster;
 
+    /**
+     * Merges modifiers sharing an attribute and operation. The result has to be identical for the same set of
+     * inputs regardless of their order, since stacks only merge when their components are equal.
+     */
     public List<AttributeModificationDefinition> getFlattenModifiers(Collection<AttributeModificationDefinition> mods) {
-        HashMap<Holder<Attribute>, List<AttributeModificationDefinition>> similar = new HashMap<>();
+        Map<Holder<Attribute>, Map<AttributeModifier.Operation, List<AttributeModificationDefinition>>> grouped = new LinkedHashMap<>();
+
+        for (AttributeModificationDefinition mod : mods) {
+            grouped.computeIfAbsent(mod.attribute(), attr -> new EnumMap<>(AttributeModifier.Operation.class))
+                    .computeIfAbsent(mod.op(), op -> new ArrayList<>())
+                    .add(mod);
+        }
+
         List<AttributeModificationDefinition> flattened = new ArrayList<>();
 
-        for(AttributeModificationDefinition mod : mods) {
-            if (!similar.containsKey(mod.attribute())) {
-                similar.put(mod.attribute(), new ArrayList<>());
-            }
+        grouped.forEach((attr, byOp) -> byOp.forEach((op, group) -> {
+            // Summed in a fixed order, floating point addition depends on it
+            double amount = group.stream()
+                    .mapToDouble(AttributeModificationDefinition::amount)
+                    .sorted()
+                    .sum();
 
-            similar.get(mod.attribute()).add(mod);
-        }
+            Optional<Integer> duration = group.stream()
+                    .reduce(AttributeModificationDefinition::withLongestDuration)
+                    .flatMap(AttributeModificationDefinition::duration);
 
-        for (Holder<Attribute> attr : similar.keySet()) {
-            HashMap<AttributeModifier.Operation, List<AttributeModificationDefinition>> similarOperations = new HashMap<>();
-            for (AttributeModificationDefinition mod : similar.get(attr)) {
-                if (!similarOperations.containsKey(mod.op())) {
-                    similarOperations.put(mod.op(), new ArrayList<>());
-                }
+            flattened.add(new AttributeModificationDefinition(attr, amount, op, duration));
+        }));
 
-                similarOperations.get(mod.op()).add(mod);
-            }
-
-            for (AttributeModifier.Operation op :  similarOperations.keySet()) {
-                var res = similarOperations.get(op).stream().reduce(
-                        (a, b) -> new AttributeModificationDefinition(
-                                attr,
-                                a.amount()+b.amount(),
-                                op,
-                                a.duration()+b.duration()
-                        )
-                );
-
-                res.ifPresent(flattened::add);
-            }
-        }
-
-        // HashMap iteration order depends on identity hashes, which change between game sessions,
-        // and float sums depend on input order. Canonicalize so identical food always stacks.
+        // Single canonical form (rounding + order) shared with the persistent codec, so loaded and fresh stacks match
         return AttributeModificationDefinition.canonicalize(flattened);
     }
 
+    /**
+     * Some machines (cooking pots) fire this every tick while cooking, so it should stay cheap
+     */
     @SubscribeEvent
     private void onRecipeAssembledEvent(RecipeAssembledEvent event) {
-        if (event.getOutput().get(net.minecraft.core.component.DataComponents.FOOD) == null) return;
+        if (!FoodDispatcher.isFood(event.getOutput())) return;
         process(event.getInputs(), event.getOutput(), event.getRecipeType());
-    }
-
-    @SubscribeEvent
-    private void onServerStarted(ServerStartedEvent event) {
-        recipeMaster = new RecipeMaster(event.getServer());
-        recipeMaster.invalidateAndBuild(event.getServer().registryAccess());
     }
 
     private void process(Collection<ItemStack> inputs, ItemStack output, RecipeType<?> type) {
@@ -94,52 +71,39 @@ public class RecipeProcessor {
 
         var modifiers = inputs
                 .stream()
-                .map(stack -> getModificationsFor(stack.getItemHolder()))
+                .map(this::getModificationsFor)
                 .flatMap(Collection::stream)
                 .toList();
 
         modifiers = getFlattenModifiers(modifiers);
 
-        // An empty list would keep this item from stacking with copies that have no component at all
+        // An empty list isn't equal to no component, and would stop this stacking with uncrafted copies
         if (modifiers.isEmpty()) {
             output.remove(DataComponents.INHERITED_MODIFICATIONS);
+            output.remove(DataComponents.INHERITED_NUTRITION);
             return;
         }
 
         output.set(DataComponents.INHERITED_MODIFICATIONS, modifiers);
+        output.set(DataComponents.INHERITED_NUTRITION, inputs.stream().mapToInt(FoodDispatcher::getNutrition).sum());
 
-        LittleTreat.LOGGER.debug(
-                "Created item {} from {} with modifications: {}",
-                output.getDisplayName().getString(),
-                type,
-                modifiers.stream().map(mod -> mod.attribute().getKey().location().toLanguageKey()).collect(Collectors.joining())
-        );
+        if (LittleTreat.LOGGER.isDebugEnabled()) {
+            LittleTreat.LOGGER.debug(
+                    "Created item {} from {} with modifications: {}",
+                    output.getDisplayName().getString(),
+                    type,
+                    modifiers.stream().map(mod -> mod.attribute().getKey().location().toString()).collect(Collectors.joining(", "))
+            );
+        }
     }
 
-    private List<AttributeModificationDefinition> getModificationsFor(Holder<Item> item) {
-        List<AttributeModificationDefinition> modifications = new ArrayList<>();
+    /**
+     * What an ingredient contributes, including anything it inherited from its own recipe
+     */
+    private List<AttributeModificationDefinition> getModificationsFor(ItemStack stack) {
+        List<AttributeModificationDefinition> modifications = new ArrayList<>(FoodDispatcher.getGroupModifications(stack.getItem()));
+        modifications.addAll(stack.getOrDefault(DataComponents.INHERITED_MODIFICATIONS, List.of()));
 
-        var server = ServerLifecycleHooks.getCurrentServer();
-
-        if (server == null) {
-            LittleTreat.LOGGER.error("Tried to collect modifications, but theres no server?");
-            return modifications;
-        }
-
-        var access = server.registryAccess();
-        var registry = access.registry(Registries.FOOD_DEFINITIONS);
-
-        registry.ifPresent(registryEntry -> {
-            registryEntry.asHolderIdMap().forEach(con -> {
-                FoodDefinition definition = con.value();
-                HolderSet<Item> items = definition.getItems(access);
-
-                if (items.contains(item)) {
-                    modifications.addAll(definition.modifications());
-                }
-            });
-        });
-
-        return modifications;
+        return AttributeModificationDefinition.keepEffective(modifications);
     }
 }

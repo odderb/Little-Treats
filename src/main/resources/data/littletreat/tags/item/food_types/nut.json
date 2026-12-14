@@ -1,0 +1,41 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "#c:crops/peanut",
+      "required": false
+    },
+    {
+      "id": "#c:crops/almond",
+      "required": false
+    },
+    {
+      "id": "#c:crops/cashew",
+      "required": false
+    },
+    {
+      "id": "#c:crops/pecan",
+      "required": false
+    },
+    {
+      "id": "#c:nuts",
+      "required": false
+    },
+    {
+      "id": "croptopia:almond",
+      "required": false
+    },
+    {
+      "id": "croptopia:cashew",
+      "required": false
+    },
+    {
+      "id": "croptopia:peanut",
+      "required": false
+    },
+    {
+      "id": "croptopia:pecan",
+      "required": false
+    }
+  ]
+}

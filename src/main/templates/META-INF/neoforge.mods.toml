@@ -34,9 +34,15 @@ config="${mod_id}.mixins.json"
 
 [[mixins]]
 config="${mod_id}.mixins.letsdo.json"
+requiredMods=["farm_and_charm"]
 
 [[mixins]]
 config="${mod_id}.mixins.farmersdelight.json"
+requiredMods=["farmersdelight"]
+
+[[mixins]]
+config="${mod_id}.mixins.cookingforblockheads.json"
+requiredMods=["cookingforblockheads"]
 
 #[[accessTransformers]]
 #file="META-INF/accesstransformer.cfg"
