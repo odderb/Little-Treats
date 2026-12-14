@@ -21,6 +21,7 @@ import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +37,12 @@ public record AttributeModificationDefinition(
     private static final DecimalFormat FORMAT = Util.make(
             new DecimalFormat("#.##"),
             f -> f.setDecimalSeparatorAlwaysShown(false));
+
+    private static final double AMOUNT_PRECISION = 1_000_000.0;
+
+    private static final Comparator<AttributeModificationDefinition> CANONICAL_ORDER = Comparator
+            .comparing((AttributeModificationDefinition def) -> def.attribute().getRegisteredName())
+            .thenComparing(def -> def.op().ordinal());
 
     public static final Codec<AttributeModificationDefinition> CODEC = RecordCodecBuilder.create(inst -> inst.group(
             BuiltInRegistries.ATTRIBUTE.holderByNameCodec().fieldOf("attribute").forGetter(AttributeModificationDefinition::attribute),
@@ -81,6 +88,25 @@ public record AttributeModificationDefinition(
 
         return Component.literal(text)
                 .withStyle(positive ? ChatFormatting.BLUE : ChatFormatting.RED);
+    }
+
+    /**
+     * Rounds an amount to a fixed precision so the same modifiers always add up to the same value,
+     * whatever order they were summed in.
+     */
+    public static double roundAmount(double amount) {
+        return Math.round(amount * AMOUNT_PRECISION) / AMOUNT_PRECISION;
+    }
+
+    /**
+     * Returns the list in canonical form: rounded amounts, sorted by attribute then operation.
+     * Items only stack when their component lists are equal, so every list we store goes through this.
+     */
+    public static List<AttributeModificationDefinition> canonicalize(List<AttributeModificationDefinition> defs) {
+        return defs.stream()
+                .map(def -> new AttributeModificationDefinition(def.attribute(), roundAmount(def.amount()), def.op(), def.duration()))
+                .sorted(CANONICAL_ORDER)
+                .toList();
     }
 
     /**

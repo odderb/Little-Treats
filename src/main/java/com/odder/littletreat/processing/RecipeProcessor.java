@@ -50,22 +50,11 @@ public class RecipeProcessor {
                     .reduce(AttributeModificationDefinition::withLongestDuration)
                     .flatMap(AttributeModificationDefinition::duration);
 
-            flattened.add(new AttributeModificationDefinition(attr, roundAmount(amount), op, duration));
+            flattened.add(new AttributeModificationDefinition(attr, amount, op, duration));
         }));
 
-        flattened.sort(MODIFIER_ORDER);
-        return flattened;
-    }
-
-    private static final Comparator<AttributeModificationDefinition> MODIFIER_ORDER = Comparator
-            .<AttributeModificationDefinition, String>comparing(mod -> mod.attribute().getRegisteredName())
-            .thenComparing(AttributeModificationDefinition::op);
-
-    /**
-     * Different ingredient combinations reaching the same total shouldn't differ by rounding error
-     */
-    private static double roundAmount(double amount) {
-        return Math.round(amount * 1_000_000.0) / 1_000_000.0;
+        // Single canonical form (rounding + order) shared with the persistent codec, so loaded and fresh stacks match
+        return AttributeModificationDefinition.canonicalize(flattened);
     }
 
     /**

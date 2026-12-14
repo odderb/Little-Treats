@@ -1,5 +1,6 @@
 package com.odder.littletreat.client;
 
+import com.odder.littletreat.ClientConfig;
 import com.odder.littletreat.Config;
 import com.odder.littletreat.codec.ActiveModificationDefinition;
 import com.odder.littletreat.codec.AttributeModificationDefinition;
@@ -183,12 +184,31 @@ public class ClientState {
             return;
         }
 
-        for (AttributeModificationDefinition mod : mods) {
+        // Holding the reveal key always shows everything; if the player unbinds it, nothing can stay hidden.
+        boolean revealAll = KeyBindings.SHOW_ATTRIBUTES.isUnbound() || KeyBindings.isHeld(KeyBindings.SHOW_ATTRIBUTES);
+        int visible = revealAll ? mods.size() : switch (ClientConfig.TOOLTIP_MODE.get()) {
+            case ALWAYS_SHOW -> mods.size();
+            case SHOW_PARTIAL -> Math.min(mods.size(), ClientConfig.PARTIAL_ATTRIBUTE_COUNT.get());
+            case ALWAYS_HIDE -> 0;
+        };
+
+        for (AttributeModificationDefinition mod : mods.subList(0, visible)) {
             Component value = mod.format();
 
             event.getToolTip().add(
                     Component.translatable(mod.attribute().value().getDescriptionId()).append(": ").append(value));
         }
+
+        int hidden = mods.size() - visible;
+        if (hidden > 0) {
+            Component key = KeyBindings.SHOW_ATTRIBUTES.getTranslatedKeyMessage();
+            event.getToolTip().add((visible == 0
+                    ? Component.translatable("tooltip.littletreat.hold_for_attributes", key)
+                    : Component.translatable("tooltip.littletreat.hold_for_more_attributes", key, hidden))
+                    .withStyle(ChatFormatting.GRAY));
+        }
+
+        if (visible == 0) return;
 
         // Ingredients that can't be eaten on their own have no duration to show
         if (FoodDispatcher.getNutrition(stack) <= 0) return;

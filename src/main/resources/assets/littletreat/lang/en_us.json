@@ -13,5 +13,19 @@
   "littletreat.kitchen_sort.descending": "(Desc.)",
   "littletreat.configuration.disableWarningMessages": "Disable Warning Messages",
   "littletreat.configuration.disableWarningMessages.tooltip": "Stops Little Treat sending warnings in chat, like a mod integration being disabled. They're still written to the log.",
-  "littletreat.warning.blockheads_disabled": "Little Treats integration with Cooking For Blockheads has been disabled due to mixin incompatibility, report this to the Little Treats dev. You can disable this message under Little Treat options."
+  "littletreat.warning.blockheads_disabled": "Little Treats integration with Cooking For Blockheads has been disabled due to mixin incompatibility, report this to the Little Treats dev. You can disable this message under Little Treat options.",
+  "littletreat.configuration.eatingTimeMultiplier": "Eating Time Multiplier",
+
+  "key.categories.littletreat": "Little Treat",
+  "key.littletreat.show_attributes": "Show Ingredient Attributes",
+  "tooltip.littletreat.hold_for_attributes": "[%s] Ingredient Attributes",
+  "tooltip.littletreat.hold_for_more_attributes": "[%s] %s More Attributes",
+
+  "littletreat.configuration.section.littletreat.client.toml": "Little Treat Client Configs",
+  "littletreat.configuration.section.littletreat.client.toml.title": "Little Treat Client Configs",
+  "littletreat.configuration.tooltipMode": "Tooltip Attribute Display",
+  "littletreat.configuration.tooltipMode.always_show": "Always Show",
+  "littletreat.configuration.tooltipMode.show_partial": "Show Partial",
+  "littletreat.configuration.tooltipMode.always_hide": "Always Hide",
+  "littletreat.configuration.partialAttributeCount": "Partial Attribute Count"
 }
