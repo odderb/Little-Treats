@@ -1,5 +1,6 @@
 package com.odder.littletreat.client;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.odder.littletreat.Config;
 import com.odder.littletreat.codec.ActiveModificationDefinition;
 import net.minecraft.ChatFormatting;
@@ -131,11 +132,21 @@ public class GuiDraw {
     }
 
     private static int drawActiveModification(GuiGraphics gfx, ActiveModificationDefinition def, int x, int y) {
+        boolean expiring = def.getRemainingPercent() <= Config.LOW_FOOD_WARNING_PERCENT.get();
+        double phase = (x + y + Minecraft.getInstance().level.getGameTime()) * 0.1;
+
+        // gently pulse the background's opacity while the food is about to expire
+        float bgAlpha = expiring ? 0.8f + 0.2f * (float) Math.sin(phase) : 1.0f;
+        RenderSystem.enableBlend();
+        gfx.setColor(1.0f, 1.0f, 1.0f, bgAlpha);
         gfx.blitSprite(EFFECT_BACKGROUND_UI, x, y, BACKGROUND_SPRITE_SIZE, BACKGROUND_SPRITE_SIZE);
+        gfx.setColor(1.0f, 1.0f, 1.0f, 1.0f);
+        RenderSystem.disableBlend();
+
         int usedY = y+4;
         int clr = TreatUI.withFullAlpha(ChatFormatting.GREEN);
-        if (def.getRemainingPercent() <= Config.LOW_FOOD_WARNING_PERCENT.get()) {
-            usedY += Math.sin((x + y + Minecraft.getInstance().level.getGameTime())*0.1);
+        if (expiring) {
+            usedY += Math.sin(phase);
             clr = TreatUI.withFullAlpha(ChatFormatting.YELLOW);
         }
 

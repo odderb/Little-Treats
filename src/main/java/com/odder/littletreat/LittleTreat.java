@@ -6,6 +6,7 @@ import com.odder.littletreat.init.Attachments;
 import com.odder.littletreat.init.DataComponents;
 import com.odder.littletreat.init.Registries;
 import com.odder.littletreat.payload.SyncModificationsPayload;
+import com.odder.littletreat.player.EatingTime;
 import com.odder.littletreat.player.HealthRegen;
 import com.odder.littletreat.processing.FoodDispatcher;
 import com.odder.littletreat.processing.RecipeProcessor;
@@ -49,6 +50,7 @@ public class LittleTreat {
         NeoForge.EVENT_BUS.register(recipeProcessor);
         NeoForge.EVENT_BUS.addListener(TreatCommands::onRegisterCommands);
         NeoForge.EVENT_BUS.register(healthRegen);
+        NeoForge.EVENT_BUS.register(EatingTime.class);
     }
 
     private static void registerPayloads(RegisterPayloadHandlersEvent event) {

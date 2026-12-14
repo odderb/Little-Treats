@@ -72,7 +72,9 @@ public class RecipeProcessor {
             }
         }
 
-        return flattened;
+        // HashMap iteration order depends on identity hashes, which change between game sessions,
+        // and float sums depend on input order. Canonicalize so identical food always stacks.
+        return AttributeModificationDefinition.canonicalize(flattened);
     }
 
     @SubscribeEvent
@@ -97,6 +99,12 @@ public class RecipeProcessor {
                 .toList();
 
         modifiers = getFlattenModifiers(modifiers);
+
+        // An empty list would keep this item from stacking with copies that have no component at all
+        if (modifiers.isEmpty()) {
+            output.remove(DataComponents.INHERITED_MODIFICATIONS);
+            return;
+        }
 
         output.set(DataComponents.INHERITED_MODIFICATIONS, modifiers);
 

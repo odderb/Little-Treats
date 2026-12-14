@@ -8,6 +8,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.List;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 public class DataComponents {
@@ -18,6 +19,9 @@ public class DataComponents {
             COMPONENTS.register("inherited_modifications", () ->
                     DataComponentType.<List<AttributeModificationDefinition>>builder()
                             .networkSynchronized(AttributeModificationDefinition.STREAM_CODEC.apply(ByteBufCodecs.list()))
-                            .persistent(AttributeModificationDefinition.CODEC.listOf())
+                            // canonicalize on load so items saved before ordering/rounding was enforced stack with new ones
+                            .persistent(AttributeModificationDefinition.CODEC.listOf().xmap(
+                                    AttributeModificationDefinition::canonicalize,
+                                    Function.identity()))
                             .build());
 }

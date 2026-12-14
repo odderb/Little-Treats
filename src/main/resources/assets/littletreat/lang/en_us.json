@@ -9,5 +9,19 @@
   "littletreat.configuration.items": "Item List",
   "littletreat.configuration.logDirtBlock": "Log Dirt Block",
   "littletreat.configuration.magicNumberIntroduction": "Magic Number Text",
-  "littletreat.configuration.magicNumber": "Magic Number"
+  "littletreat.configuration.magicNumber": "Magic Number",
+  "littletreat.configuration.eatingTimeMultiplier": "Eating Time Multiplier",
+
+  "key.categories.littletreat": "Little Treat",
+  "key.littletreat.show_attributes": "Show Ingredient Attributes",
+  "tooltip.littletreat.hold_for_attributes": "[%s] Ingredient Attributes",
+  "tooltip.littletreat.hold_for_more_attributes": "[%s] %s More Attributes",
+
+  "littletreat.configuration.section.littletreat.client.toml": "Little Treat Client Configs",
+  "littletreat.configuration.section.littletreat.client.toml.title": "Little Treat Client Configs",
+  "littletreat.configuration.tooltipMode": "Tooltip Attribute Display",
+  "littletreat.configuration.tooltipMode.always_show": "Always Show",
+  "littletreat.configuration.tooltipMode.show_partial": "Show Partial",
+  "littletreat.configuration.tooltipMode.always_hide": "Always Hide",
+  "littletreat.configuration.partialAttributeCount": "Partial Attribute Count"
 }

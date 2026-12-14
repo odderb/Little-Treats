@@ -5,6 +5,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import com.odder.littletreat.Config;
 import com.odder.littletreat.init.Attachments;
 import com.odder.littletreat.payload.SyncModificationsPayload;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -62,7 +63,21 @@ public class ActiveModificationDefinition{
     }
 
     public static int calculateDuration(Collection<AttributeModificationDefinition> mods) {
-        return Math.toIntExact(Math.round(AttributeModificationDefinition.getMaxDuration(mods) * Config.GLOBAL_TIME_MULTIPLIER.get()));
+        long ticks = Math.round(AttributeModificationDefinition.getMaxDuration(mods) * Config.GLOBAL_TIME_MULTIPLIER.get());
+        return Math.toIntExact(snapDuration(ticks));
+    }
+
+    /**
+     * Rounds a tick duration to the nearest multiple of the configured snap interval.
+     * A positive duration snaps to at least one interval, so short effects are not lost.
+     */
+    public static long snapDuration(long ticks) {
+        long step = (long) Config.DURATION_SNAP_SECONDS.get() * SharedConstants.TICKS_PER_SECOND;
+        if (step <= 0 || ticks <= 0) {
+            return ticks;
+        }
+        long snapped = Math.round((double) ticks / step) * step;
+        return Math.min(Integer.MAX_VALUE, Math.max(step, snapped));
     }
 
     public Holder<Item> source;

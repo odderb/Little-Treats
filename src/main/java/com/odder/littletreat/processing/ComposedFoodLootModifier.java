@@ -31,6 +31,11 @@ public class ComposedFoodLootModifier extends LootModifier {
                 List<FoodDefinition> appliedDefinitions = LittleTreat.recipeProcessor.recipeMaster.getPotentialFoodComposition(item.getItemHolder());
                 List<AttributeModificationDefinition> attrModifications = appliedDefinitions.stream().map(FoodDefinition::modifications).flatMap(Collection::stream).toList();
                 attrModifications = LittleTreat.recipeProcessor.getFlattenModifiers(attrModifications);
+                if (attrModifications.isEmpty()) {
+                    item.remove(DataComponents.INHERITED_MODIFICATIONS);
+                    continue;
+                }
+
                 item.set(DataComponents.INHERITED_MODIFICATIONS, attrModifications);
                 LittleTreat.LOGGER.debug("detected food {}, modifying potential composition", item.getDisplayName().getString());
             }
