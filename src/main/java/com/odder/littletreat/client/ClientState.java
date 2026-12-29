@@ -36,14 +36,14 @@ public class ClientState {
     private boolean regenTimerActive = false;
     private int regenTimerElapsed = 0;
     private int regenTimerInterval = 1;
-    private float regenCap = 0.0f;
+    private float regenSpeed = 0.0f;
 
     public void setActive(List<ActiveModificationDefinition> active) {
         this.active = active;
     }
 
-    public void setRegenTimer(boolean active, int elapsed, int interval, float regenCap) {
-        this.regenCap = regenCap;
+    public void setRegenTimer(boolean active, int elapsed, int interval, float regenSpeed) {
+        this.regenSpeed = regenSpeed;
         regenTimerActive = active;
         regenTimerElapsed = elapsed;
         regenTimerInterval = interval;
@@ -77,11 +77,11 @@ public class ClientState {
 
             boolean missingHealth = mc.player != null && mc.player.getHealth() < mc.player.getMaxHealth();
 
-            if (event.getName().equals(VanillaGuiLayers.PLAYER_HEALTH) && missingHealth && healthVisible) {
+            if (event.getName().equals(VanillaGuiLayers.PLAYER_HEALTH) && missingHealth && healthVisible && regenTimerActive) {
                 GuiDraw.drawNaturalRegenProgress(
                         event.getGuiGraphics(),
-                        regenCap,
-                        regenTimerActive ? (float) regenTimerElapsed / regenTimerInterval : -1.0f
+                        mc.player,
+                        (float) regenTimerElapsed / regenTimerInterval
                 );
             }
         }
@@ -115,11 +115,11 @@ public class ClientState {
         List<Component> lines = new ArrayList<>();
         lines.add(Component.translatable("littletreat.tooltip.natural_regen"));
 
-        if (regenCap > 0) {
-            lines.add(Component.translatable("littletreat.tooltip.natural_regen_cap", formatHearts(regenCap))
+        if (regenSpeed > 0) {
+            lines.add(Component.translatable("littletreat.tooltip.natural_regen_speed", (int) (regenSpeed * 100))
                     .withStyle(ChatFormatting.GRAY));
         } else {
-            lines.add(Component.translatable("littletreat.tooltip.natural_regen_none").withStyle(ChatFormatting.GRAY));
+            lines.add(Component.translatable("littletreat.tooltip.natural_regen_disabled").withStyle(ChatFormatting.GRAY));
         }
 
         List<FormattedCharSequence> wrapped = new ArrayList<>();
@@ -133,11 +133,6 @@ public class ClientState {
     // gameMode is null outside a world, e.g. on the title screen
     private static boolean isHealthVisible(Minecraft mc) {
         return !mc.options.hideGui && mc.gameMode != null && mc.gameMode.canHurtPlayer();
-    }
-
-    private static String formatHearts(float health) {
-        float hearts = health / 2.0f;
-        return hearts == Math.floor(hearts) ? String.valueOf((int) hearts) : String.format("%.1f", hearts);
     }
 
     @SubscribeEvent

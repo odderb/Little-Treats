@@ -12,12 +12,12 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import javax.annotation.Nullable;
 
 /**
- * @param active whether a heal is actually coming, false when regen is disabled or the player is at their regen cap
+ * @param active whether a heal is actually coming, false when regen is disabled or the player is at full health
  * @param elapsed ticks passed in the current wait
  * @param interval total ticks in the current wait
- * @param regenCap the health natural regen can heal up to, 0 when natural regen is disabled
+ * @param regenSpeed fraction of full speed the player heals at, 0 when natural regen is disabled
  */
-public record SyncRegenTimerPayload(boolean active, int elapsed, int interval, float regenCap) implements CustomPacketPayload {
+public record SyncRegenTimerPayload(boolean active, int elapsed, int interval, float regenSpeed) implements CustomPacketPayload {
     public static final Type<SyncRegenTimerPayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(LittleTreat.MODID, "sync_regen_timer"));
 
@@ -26,7 +26,7 @@ public record SyncRegenTimerPayload(boolean active, int elapsed, int interval, f
                     ByteBufCodecs.BOOL, SyncRegenTimerPayload::active,
                     ByteBufCodecs.VAR_INT, SyncRegenTimerPayload::elapsed,
                     ByteBufCodecs.VAR_INT, SyncRegenTimerPayload::interval,
-                    ByteBufCodecs.FLOAT, SyncRegenTimerPayload::regenCap,
+                    ByteBufCodecs.FLOAT, SyncRegenTimerPayload::regenSpeed,
                     SyncRegenTimerPayload::new
             );
 
@@ -34,7 +34,7 @@ public record SyncRegenTimerPayload(boolean active, int elapsed, int interval, f
      * @return true if the client would have predicted this state by counting up from the previous one
      */
     public boolean continues(@Nullable SyncRegenTimerPayload previous) {
-        if (previous == null || active != previous.active || regenCap != previous.regenCap) return false;
+        if (previous == null || active != previous.active || regenSpeed != previous.regenSpeed) return false;
 
         return !active || (interval == previous.interval && elapsed == previous.elapsed + 1);
     }
@@ -45,6 +45,6 @@ public record SyncRegenTimerPayload(boolean active, int elapsed, int interval, f
     }
 
     public static void handle(SyncRegenTimerPayload payload, IPayloadContext ctx) {
-        ctx.enqueueWork(() -> ClientState.INSTANCE.setRegenTimer(payload.active, payload.elapsed, payload.interval, payload.regenCap));
+        ctx.enqueueWork(() -> ClientState.INSTANCE.setRegenTimer(payload.active, payload.elapsed, payload.interval, payload.regenSpeed));
     }
 }

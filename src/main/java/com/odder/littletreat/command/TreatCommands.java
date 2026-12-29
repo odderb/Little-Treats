@@ -124,7 +124,9 @@ public class TreatCommands {
 
     private static int checkRegen(CommandSourceStack src, Collection<ServerPlayer> players) {
        for (ServerPlayer player : players) {
-           src.sendSystemMessage(Component.literal(String.format("%s = %.1f", player.getDisplayName().getString(), LittleTreat.healthRegen.getMaxNaturalRegenForPlayer(player))));
+           float speed = LittleTreat.healthRegen.getRegenSpeed(player);
+           int interval = LittleTreat.healthRegen.getHealInterval(speed);
+           src.sendSystemMessage(Component.literal(String.format("%s = %d%% speed, heals every %d ticks", player.getDisplayName().getString(), (int) (speed * 100), interval)));
        }
 
         return 0;

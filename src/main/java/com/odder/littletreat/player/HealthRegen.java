@@ -6,7 +6,6 @@ import com.odder.littletreat.codec.ActiveModificationDefinition;
 import com.odder.littletreat.init.Attachments;
 import com.odder.littletreat.payload.SyncRegenTimerPayload;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameRules;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -21,19 +20,52 @@ import java.util.HashMap;
 
 public class HealthRegen {
     private final float naturalRegenAmount = 1.0f;
-    private HashMap<ServerPlayer, Integer> ticksSinceDamage = new HashMap<>();
+    private static final float MIN_REGEN_SPEED = 0.1f;
+
+    private final HashMap<ServerPlayer, RegenState> regenStates = new HashMap<>();
     private final HashMap<ServerPlayer, SyncRegenTimerPayload> lastRegenTimers = new HashMap<>();
 
-    public float getMaxNaturalRegenForPlayer(ServerPlayer player) {
-        Collection<ActiveModificationDefinition> mods = player.getData(Attachments.ACTIVE_MODIFICATIONS);
-        float maxHealth = player.getMaxHealth();
-        float activeModPercent = (float)mods.size() / Config.ALLOWED_EFFECT_COUNT.get();
+    private static class RegenState {
+        int ticksSinceDamage = 0;
+        // Set once the wait after damage is over, from then on heals land every healInterval ticks
+        boolean healing = false;
+        int healElapsed = 0;
+        int healInterval = 0;
 
-        return Mth.floor(maxHealth * activeModPercent);
+        /**
+         * Changes the interval while keeping the same fraction of progress towards the next heal
+         */
+        void setHealInterval(int interval) {
+            if (interval == healInterval) return;
+
+            if (healInterval > 0) {
+                healElapsed = (int) ((double) healElapsed / healInterval * interval);
+            }
+            healInterval = interval;
+        }
     }
 
     /**
-     * Regen lands on multiples of ticksPerRegen, strictly after the required wait has passed
+     * @return how fast the player heals, as the fraction of food slots filled (MIN_REGEN_SPEED - 1.0)
+     */
+    public float getRegenSpeed(ServerPlayer player) {
+        int slots = Config.ALLOWED_EFFECT_COUNT.get();
+        if (slots <= 0) return MIN_REGEN_SPEED;
+
+        Collection<ActiveModificationDefinition> mods = player.getData(Attachments.ACTIVE_MODIFICATIONS);
+        return Math.clamp((float) mods.size() / slots, MIN_REGEN_SPEED, 1.0f);
+    }
+
+    /**
+     * @return ticks between heals at the given speed, ticksPerRegen being the time at full speed
+     */
+    public int getHealInterval(float regenSpeed) {
+        return Math.max(1, Math.round(Config.TICKS_PER_REGEN.get() / regenSpeed));
+    }
+
+    /**
+     * The wait after damage, which is not affected by regen speed. Lands on a multiple of ticksPerRegen,
+     * strictly after the required wait has passed
      * @return the tick count since damage at which the first heal happens
      */
     private int getFirstRegenTick(ServerPlayer player, int ticksPerRegen) {
@@ -59,7 +91,7 @@ public class HealthRegen {
     }
 
     private void forgetPlayer(Player player) {
-        ticksSinceDamage.remove(player);
+        regenStates.remove(player);
         lastRegenTimers.remove(player);
     }
 
@@ -76,7 +108,7 @@ public class HealthRegen {
     @SubscribeEvent
     private void onPlayerHurt(LivingDamageEvent.Post event) {
         if (event.getEntity() instanceof ServerPlayer serverPlayer) {
-            ticksSinceDamage.put(serverPlayer, 0);
+            regenStates.put(serverPlayer, new RegenState());
             LittleTreat.LOGGER.debug("Reset player regen timer {}", serverPlayer.getUUID());
         }
     }
@@ -84,36 +116,42 @@ public class HealthRegen {
     @SubscribeEvent
     private void onServerTick(ServerTickEvent.Post event) {
         for(ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
-            int ticks = ticksSinceDamage.getOrDefault(player, 0) + 1;
-
-            ticksSinceDamage.put(player, ticks);
-
-            int ticksPerRegen = Config.TICKS_PER_REGEN.get();
-            int firstRegenTick = getFirstRegenTick(player, ticksPerRegen);
+            RegenState state = regenStates.computeIfAbsent(player, p -> new RegenState());
+            state.ticksSinceDamage++;
 
             boolean regenEnabled =
                     event.getServer().getGameRules().getBoolean(GameRules.RULE_NATURAL_REGENERATION)
                     && Config.DISABLE_VANILLA_HUNGER.get();
 
-            if (regenEnabled && ticks >= firstRegenTick && ticks % ticksPerRegen == 0) {
-                float maxHealableAmount = getMaxNaturalRegenForPlayer(player);
+            float regenSpeed = getRegenSpeed(player);
+            state.setHealInterval(getHealInterval(regenSpeed));
 
-                if (player.getHealth() < maxHealableAmount) {
-                    player.heal(Math.min(naturalRegenAmount, maxHealableAmount-player.getHealth()));
+            int firstRegenTick = getFirstRegenTick(player, Config.TICKS_PER_REGEN.get());
+            boolean shouldHeal = false;
+
+            if (state.healing) {
+                shouldHeal = ++state.healElapsed >= state.healInterval;
+            } else if (state.ticksSinceDamage >= firstRegenTick) {
+                state.healing = true;
+                shouldHeal = true;
+            }
+
+            if (shouldHeal) {
+                state.healElapsed = 0;
+
+                if (regenEnabled && player.getHealth() < player.getMaxHealth()) {
+                    player.heal(naturalRegenAmount);
                 }
             }
 
             // The wait after damage is one long interval, after that each heal is its own interval
-            boolean waitingForFirstRegen = ticks < firstRegenTick;
-            float regenCap = regenEnabled ? getMaxNaturalRegenForPlayer(player) : 0.0f;
-
             syncRegenTimer(
                     player,
                     new SyncRegenTimerPayload(
-                            regenEnabled && player.getHealth() < regenCap,
-                            waitingForFirstRegen ? ticks : ticks % ticksPerRegen,
-                            waitingForFirstRegen ? firstRegenTick : ticksPerRegen,
-                            regenCap
+                            regenEnabled && player.getHealth() < player.getMaxHealth(),
+                            state.healing ? state.healElapsed : state.ticksSinceDamage,
+                            state.healing ? state.healInterval : firstRegenTick,
+                            regenEnabled ? regenSpeed : 0.0f
                     ),
                     event.getServer().getTickCount() % 20 == 0
             );
