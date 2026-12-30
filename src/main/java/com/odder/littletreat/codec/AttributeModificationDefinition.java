@@ -119,6 +119,17 @@ public record AttributeModificationDefinition(
         return new ArrayList<>(effective.values());
     }
 
+    /**
+     * Like {@link #keepEffective}, but the largest amount wins instead of the last
+     */
+    public static List<AttributeModificationDefinition> keepStrongest(Collection<AttributeModificationDefinition> defs) {
+        Map<List<Object>, AttributeModificationDefinition> strongest = new LinkedHashMap<>();
+        defs.forEach(def -> strongest.merge(List.of(def.attribute(), def.op()), def,
+                (a, b) -> Math.abs(b.amount()) > Math.abs(a.amount()) ? b.withLongestDuration(a) : a.withLongestDuration(b)));
+
+        return canonicalize(new ArrayList<>(strongest.values()));
+    }
+
     public static int getMaxDuration(Collection<AttributeModificationDefinition> defs) {
         return defs.stream().map(def -> def.duration().orElse(0)).max(Integer::compareTo).orElse(0);
     }

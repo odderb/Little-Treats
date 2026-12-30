@@ -31,6 +31,10 @@
       "required": false
     },
     {
+      "id": "farmersdelight:ham",
+      "required": false
+    },
+    {
       "id": "croptopia:raw_ravager_meat",
       "required": false
     }

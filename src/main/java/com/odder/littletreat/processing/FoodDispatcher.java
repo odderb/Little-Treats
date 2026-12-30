@@ -44,6 +44,14 @@ public class FoodDispatcher {
             net.minecraft.core.registries.Registries.ITEM,
             ResourceLocation.fromNamespaceAndPath(LittleTreat.MODID, "clears_food_buffs"));
 
+    /** Food that's eaten by placing it down and clicking the block, like cake. Not edible as an item, but still has stats */
+    public static final TagKey<Item> PLACEABLE_FOODS = TagKey.create(
+            net.minecraft.core.registries.Registries.ITEM,
+            ResourceLocation.fromNamespaceAndPath(LittleTreat.MODID, "placeable_foods"));
+
+    /** What one slice of vanilla cake restores, for blocks with no slice item to tell us */
+    private static final int PLACEABLE_FOOD_BITE_NUTRITION = 2;
+
     private final Queue<Tuple<ActiveModificationDefinition, ServerPlayer>> removals = new ArrayDeque<>();
 
     private final FoodItemCache itemCache = new FoodItemCache();
@@ -58,8 +66,15 @@ public class FoodDispatcher {
         return EffectiveSide.get().isClient() ? ClientState.INSTANCE.getFoodStats() : INSTANCE.stats;
     }
 
+    /**
+     * @return whether it can be eaten in any way, see {@link #isEdibleItem} for food eaten from the hand
+     */
     public static boolean isFood(ItemStack stack) {
-        return stack.get(net.minecraft.core.component.DataComponents.FOOD) != null;
+        return isEdibleItem(stack) || stack.is(PLACEABLE_FOODS);
+    }
+
+    private static boolean isEdibleItem(ItemStack stack) {
+        return stack.has(net.minecraft.core.component.DataComponents.FOOD);
     }
 
     public static boolean isFood(Holder<Item> holder) {
@@ -83,6 +98,9 @@ public class FoodDispatcher {
             composition.ifPresent(c -> modifications.addAll(c.modifications()));
             sourceNutrition = composition.map(RecipeComposition.Composition::nutrition).orElse(0);
         }
+
+        // Eaten a bite at a time, so the ingredients of the whole thing would last far too long
+        if (!isEdibleItem(eaten) && eaten.is(PLACEABLE_FOODS)) sourceNutrition = 0;
 
         // Falls back to the food's own nutrition when made from nothing edible, like bread from wheat
         int nutrition = sourceNutrition > 0 ? sourceNutrition : getNutrition(eaten);
@@ -111,9 +129,26 @@ public class FoodDispatcher {
         return currentStats().getGroupModifications(item);
     }
 
+    /**
+     * @return what eating it once restores, a single bite or serving for placeable food
+     */
     public static int getNutrition(ItemStack stack) {
         var food = stack.get(net.minecraft.core.component.DataComponents.FOOD);
-        return food == null ? 0 : food.nutrition();
+        if (food != null) return food.nutrition();
+
+        if (!stack.is(PLACEABLE_FOODS)) return 0;
+
+        return FoodPortions.of(stack.getItem()).stream()
+                .findFirst()
+                .map(portion -> getNutrition(new ItemStack(portion)))
+                .orElse(PLACEABLE_FOOD_BITE_NUTRITION);
+    }
+
+    /**
+     * @return what it adds to food made from it. Nothing for placeable food, so each slice only lasts as long as a slice
+     */
+    public static int getIngredientNutrition(ItemStack stack) {
+        return stack.is(PLACEABLE_FOODS) ? 0 : getNutrition(stack);
     }
 
     /**
@@ -125,6 +160,10 @@ public class FoodDispatcher {
      */
     public ActiveModificationDefinition applyModifications(Holder<Item> src, Collection<AttributeModificationDefinition> modification, ServerPlayer player) {
         List<AttributeModificationDefinition> appliedModifiers = new ArrayList<>();
+
+        // The same food can be made from different ingredients, so nothing from the last one can be left behind
+        ActiveModificationDefinition previous = getActiveModificationForFood(src, player);
+        if (previous != null) previous.removeModifiers(player);
 
         for (AttributeModificationDefinition def : modification) {
             if (tryApplyModification(src, def, player)) {
@@ -164,12 +203,40 @@ public class FoodDispatcher {
         }
     }
 
-    private ActiveModificationDefinition getActiveModificationForFood(Holder<Item> holder, Player player) {
-        Collection<ActiveModificationDefinition> mods = EffectiveSide.get().isClient()
+    private static Collection<ActiveModificationDefinition> getActiveModifications(Player player) {
+        return EffectiveSide.get().isClient()
                 ? ClientState.INSTANCE.getActive()
                 : player.getData(Attachments.ACTIVE_MODIFICATIONS);
+    }
 
-        return mods.stream().filter(mod -> mod.source.equals(holder)).findFirst().orElse(null);
+    private static ActiveModificationDefinition getActiveModificationForFood(Holder<Item> holder, Player player) {
+        return getActiveModifications(player).stream().filter(mod -> mod.source.equals(holder)).findFirst().orElse(null);
+    }
+
+    public static boolean hasRoomFor(ItemStack food, Player player) {
+        // Doesn't take up a slot, and needs to work when they're all full
+        if (food.is(CLEARS_FOOD_BUFFS)) return true;
+
+        // Allow eating if we already have this food in a slot
+        if (getActiveModificationForFood(food.getItemHolder(), player) != null) return true;
+
+        return getActiveModifications(player).size() < Config.ALLOWED_EFFECT_COUNT.get();
+    }
+
+    /**
+     * Gives the player what they just ate, replacing what the same food gave before
+     */
+    public void applyFood(ItemStack eaten, ServerPlayer player) {
+        if (eaten.is(CLEARS_FOOD_BUFFS)) {
+            clearAllBuffs(player);
+            return;
+        }
+
+        List<AttributeModificationDefinition> modifications = collectModifications(eaten);
+
+        if (modifications.isEmpty()) return;
+
+        applyModifications(eaten.getItemHolder(), modifications, player);
     }
 
     // Machines in loaded chunks can cook before anyone joins, so the lookup has to exist from the start
@@ -210,22 +277,9 @@ public class FoodDispatcher {
 
     @SubscribeEvent
     private void onStart(PlayerInteractEvent.RightClickItem event) {
-        if (!isFood(event.getItemStack())) return;
+        if (!isEdibleItem(event.getItemStack())) return;
 
-        // Doesn't take up a slot, and needs to work when they're all full
-        if (event.getItemStack().is(CLEARS_FOOD_BUFFS)) return;
-
-        Collection<ActiveModificationDefinition> mods = EffectiveSide.get().isClient()
-                ? ClientState.INSTANCE.getActive()
-                : event.getEntity().getData(Attachments.ACTIVE_MODIFICATIONS);
-
-        // Allow eating if we already have this food in a slot
-        if (getActiveModificationForFood(event.getItemStack().getItemHolder(), event.getEntity()) != null) {
-            return;
-        }
-
-        int count = mods.size();
-        if (count >= Config.ALLOWED_EFFECT_COUNT.get()) {
+        if (!hasRoomFor(event.getItemStack(), event.getEntity())) {
             event.setCanceled(true);
         }
     }
@@ -233,41 +287,9 @@ public class FoodDispatcher {
     @SubscribeEvent
     private void onFinish(LivingEntityUseItemEvent.Finish event) {
         if (!(event.getEntity() instanceof ServerPlayer serverPlayer)) return;
-        if (!isFood(event.getItem())) return;
+        if (!isEdibleItem(event.getItem())) return;
 
-        if (event.getItem().is(CLEARS_FOOD_BUFFS)) {
-            clearAllBuffs(serverPlayer);
-            return;
-        }
-
-        ActiveModificationDefinition activeMod = getActiveModificationForFood(event.getItem().getItemHolder(), serverPlayer);
-
-        // refreshes the duration, keys on food not attributes
-        if (activeMod != null) {
-            Collection<ActiveModificationDefinition> mods = serverPlayer.getData(Attachments.ACTIVE_MODIFICATIONS);
-
-            for (ActiveModificationDefinition mod : mods) {
-                if (mod == activeMod) {
-                    mod.resetTicks();
-                    break;
-                }
-            }
-
-            ActiveModificationDefinition.updateActiveModifications(mods, serverPlayer);
-            return;
-        }
-
-        List<AttributeModificationDefinition> modifications = collectModifications(event.getItem());
-
-        if (modifications.isEmpty()) return;
-
-        applyModifications(
-                event.getItem().getItemHolder(),
-                modifications,
-                serverPlayer
-        );
-
-        SyncModificationsPayload.syncToClient(serverPlayer);
+        applyFood(event.getItem(), serverPlayer);
     }
 
     @SubscribeEvent

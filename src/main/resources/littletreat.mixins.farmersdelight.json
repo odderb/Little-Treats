@@ -5,7 +5,10 @@
   "mixins": [
     "CuttingBoardRecipeMixin",
     "CookingPotRecipeMixin",
-    "DoughRecipeMixin"
+    "DoughRecipeMixin",
+    "FeastBlockMixin",
+    "KnifeEventsMixin",
+    "PieBlockMixin"
   ],
   "injectors": {
     "defaultRequire": 1

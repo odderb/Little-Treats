@@ -11,6 +11,7 @@ import com.odder.littletreat.payload.SyncModificationsPayload;
 import com.odder.littletreat.player.EatingTime;
 import com.odder.littletreat.player.HealthRegen;
 import com.odder.littletreat.processing.FoodDispatcher;
+import com.odder.littletreat.processing.PlacedFoods;
 import com.odder.littletreat.processing.RecipeProcessor;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -54,6 +55,7 @@ public class LittleTreat {
         NeoForge.EVENT_BUS.register(healthRegen);
         NeoForge.EVENT_BUS.register(EatingTime.class);
         NeoForge.EVENT_BUS.register(Warnings.class);
+        NeoForge.EVENT_BUS.register(PlacedFoods.class);
 
         if (ModList.get().isLoaded(BlockheadsCompat.MOD_ID)) {
             BlockheadsCompat.init(modEventBus);

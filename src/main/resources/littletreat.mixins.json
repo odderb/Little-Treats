@@ -6,7 +6,10 @@
     "AbstractCookingRecipeMixin",
     "ShapedRecipeMixin",
     "ShapelessRecipeMixin",
-    "PlayerMixin"
+    "PlayerMixin",
+    "BlockItemMixin",
+    "CakeBlockMixin",
+    "LevelChunkMixin"
   ],
   "injectors": {
     "defaultRequire": 1

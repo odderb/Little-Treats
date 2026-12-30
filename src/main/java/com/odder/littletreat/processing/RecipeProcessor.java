@@ -8,7 +8,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeType;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.util.thread.EffectiveSide;
 
@@ -63,10 +62,17 @@ public class RecipeProcessor {
     @SubscribeEvent
     private void onRecipeAssembledEvent(RecipeAssembledEvent event) {
         if (!FoodDispatcher.isFood(event.getOutput())) return;
-        process(event.getInputs(), event.getOutput(), event.getRecipeType());
+        process(event.getInputs(), event.getOutput(), event.getRecipeType().toString());
     }
 
-    private void process(Collection<ItemStack> inputs, ItemStack output, RecipeType<?> type) {
+    /**
+     * Gives a portion the stats of the food it's taken from, the same as cutting it up on a cutting board would
+     */
+    public void inherit(ItemStack whole, ItemStack portion) {
+        process(List.of(whole), portion, "placed food");
+    }
+
+    private void process(Collection<ItemStack> inputs, ItemStack output, String source) {
         if (EffectiveSide.get().isClient()) return;
 
         var modifiers = inputs
@@ -75,7 +81,9 @@ public class RecipeProcessor {
                 .flatMap(Collection::stream)
                 .toList();
 
-        modifiers = getFlattenModifiers(modifiers);
+        modifiers = FoodPortions.isReassembly(inputs, output.getItem())
+                ? AttributeModificationDefinition.keepStrongest(modifiers)
+                : getFlattenModifiers(modifiers);
 
         // An empty list isn't equal to no component, and would stop this stacking with uncrafted copies
         if (modifiers.isEmpty()) {
@@ -85,13 +93,13 @@ public class RecipeProcessor {
         }
 
         output.set(DataComponents.INHERITED_MODIFICATIONS, modifiers);
-        output.set(DataComponents.INHERITED_NUTRITION, inputs.stream().mapToInt(FoodDispatcher::getNutrition).sum());
+        output.set(DataComponents.INHERITED_NUTRITION, inputs.stream().mapToInt(FoodDispatcher::getIngredientNutrition).sum());
 
         if (LittleTreat.LOGGER.isDebugEnabled()) {
             LittleTreat.LOGGER.debug(
                     "Created item {} from {} with modifications: {}",
                     output.getDisplayName().getString(),
-                    type,
+                    source,
                     modifiers.stream().map(mod -> mod.attribute().getKey().location().toString()).collect(Collectors.joining(", "))
             );
         }

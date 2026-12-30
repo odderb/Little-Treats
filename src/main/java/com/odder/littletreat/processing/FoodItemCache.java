@@ -7,6 +7,7 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeManager;
@@ -63,6 +64,7 @@ public class FoodItemCache {
                     ingredients.addAll(Arrays.stream(input.getItems()).map(ItemStack::getItemHolder).toList());
                 }
                 isOutput.add(output.getItemHolder());
+                FoodPortions.of(output.getItem()).forEach(portion -> isOutput.add(portion.builtInRegistryHolder()));
                 collectContainers(output);
             }
         }
@@ -81,7 +83,11 @@ public class FoodItemCache {
      * Stews declare their bowl through the food component, honey bottles only as a crafting remainder.
      */
     private void collectContainers(ItemStack food) {
-        food.get(DataComponents.FOOD).usingConvertsTo().ifPresent(container -> containers.add(container.getItemHolder()));
+        // Placeable food like cake isn't edible as an item
+        FoodProperties properties = food.get(DataComponents.FOOD);
+        if (properties != null) {
+            properties.usingConvertsTo().ifPresent(container -> containers.add(container.getItemHolder()));
+        }
 
         ItemStack remainder = food.getCraftingRemainingItem();
         if (!remainder.isEmpty()) {

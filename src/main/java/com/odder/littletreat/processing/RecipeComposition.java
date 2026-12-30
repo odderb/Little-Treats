@@ -45,10 +45,26 @@ public class RecipeComposition {
                     }
                 });
 
+        // Slices get their stats from the whole food, so making it from them says nothing about what's in it
+        recipesByOutput.forEach((item, recipes) -> {
+            if (!recipes.stream().allMatch(recipe -> isReassembly(recipe, item))) {
+                recipes.removeIf(recipe -> isReassembly(recipe, item));
+            }
+        });
+
         // Recipe loops are cut wherever they're first entered, so the order has to be fixed too
         recipesByOutput.keySet().stream()
                 .sorted(Comparator.comparing(BuiltInRegistries.ITEM::getKey))
                 .forEach(item -> resolve(item, new HashSet<>()));
+
+        // Servings only come from placed feasts, no recipe makes them
+        for (Item whole : recipesByOutput.keySet()) {
+            for (Item portion : FoodPortions.of(whole)) {
+                if (!recipesByOutput.containsKey(portion)) {
+                    resolved.put(portion, new Composition(modificationsFor(whole, new HashSet<>()), 0));
+                }
+            }
+        }
 
         long withStats = resolved.values().stream().filter(c -> !c.modifications().isEmpty()).count();
         LittleTreat.LOGGER.debug("Composed {} foods from recipes, {} with stats", resolved.size(), withStats);
@@ -66,7 +82,7 @@ public class RecipeComposition {
 
         Composition best = null;
         for (Recipe<?> recipe : recipesByOutput.get(item)) {
-            Composition candidate = compose(recipe, visiting);
+            Composition candidate = compose(recipe, item, visiting);
             if (best == null || candidate.modifications().size() > best.modifications().size()) {
                 best = candidate;
             }
@@ -80,7 +96,7 @@ public class RecipeComposition {
     /**
      * For tag ingredients, uses the first option that gives stats
      */
-    private Composition compose(Recipe<?> recipe, Set<Item> visiting) {
+    private Composition compose(Recipe<?> recipe, Item output, Set<Item> visiting) {
         List<AttributeModificationDefinition> modifications = new ArrayList<>();
         int nutrition = 0;
 
@@ -100,10 +116,24 @@ public class RecipeComposition {
 
             if (chosen == null) continue;
             modifications.addAll(chosenStats);
-            nutrition += FoodDispatcher.getNutrition(chosen);
+            nutrition += FoodDispatcher.getIngredientNutrition(chosen);
         }
 
-        return new Composition(LittleTreat.recipeProcessor.getFlattenModifiers(modifications), nutrition);
+        List<AttributeModificationDefinition> combined = isReassembly(recipe, output)
+                ? AttributeModificationDefinition.keepStrongest(modifications)
+                : LittleTreat.recipeProcessor.getFlattenModifiers(modifications);
+
+        return new Composition(combined, nutrition);
+    }
+
+    private static boolean isReassembly(Recipe<?> recipe, Item output) {
+        List<ItemStack> inputs = recipe.getIngredients().stream()
+                .map(Ingredient::getItems)
+                .filter(options -> options.length > 0)
+                .map(options -> options[0])
+                .toList();
+
+        return FoodPortions.isReassembly(inputs, output);
     }
 
     /**

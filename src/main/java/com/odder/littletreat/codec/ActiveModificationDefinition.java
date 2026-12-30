@@ -38,10 +38,22 @@ public class ActiveModificationDefinition{
         Codec.INT.fieldOf("remainingTicks").forGetter(ActiveModificationDefinition::remainingTicks)
     ).apply(inst, ActiveModificationDefinition::new));
 
+    /**
+     * Takes the place of any active modification from the same food, which may have been made from other ingredients
+     */
     public static void addActiveModification(ActiveModificationDefinition modDef, ServerPlayer player){
         // copy incoming since it's immutable
         List<ActiveModificationDefinition> activeMods = new ArrayList<>(player.getData(Attachments.ACTIVE_MODIFICATIONS));
-        activeMods.add(modDef);
+
+        int existing = 0;
+        while (existing < activeMods.size() && !activeMods.get(existing).source.equals(modDef.source)) existing++;
+
+        if (existing < activeMods.size()) {
+            activeMods.set(existing, modDef);
+        } else {
+            activeMods.add(modDef);
+        }
+
         player.setData(Attachments.ACTIVE_MODIFICATIONS, activeMods);
         SyncModificationsPayload.syncToClient(player);
     }
@@ -49,10 +61,7 @@ public class ActiveModificationDefinition{
     public static void removeActiveModification(ActiveModificationDefinition modDef, ServerPlayer player){
         var newSet = new ArrayList<>(player.getData(Attachments.ACTIVE_MODIFICATIONS));
         if (newSet.remove(modDef)) {
-            for (AttributeModificationDefinition attrDef : modDef.defs()) {
-                AttributeInstance attr = player.getAttribute(attrDef.attribute());
-                attr.removeModifier(AttributeModificationDefinition.createIdFor(modDef.source, attrDef));
-            }
+            modDef.removeModifiers(player);
             player.setData(Attachments.ACTIVE_MODIFICATIONS, newSet);
             SyncModificationsPayload.syncToClient(player);
         }
@@ -124,8 +133,11 @@ public class ActiveModificationDefinition{
         return (float) this.remainingTicks / maxDuration;
     }
 
-    public void resetTicks() {
-        this.remainingTicks = maxDuration;
+    public void removeModifiers(ServerPlayer player) {
+        for (AttributeModificationDefinition attrDef : defs) {
+            AttributeInstance attr = player.getAttribute(attrDef.attribute());
+            if (attr != null) attr.removeModifier(AttributeModificationDefinition.createIdFor(source, attrDef));
+        }
     }
 
     public ItemStack getItem() {
